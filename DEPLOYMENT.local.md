@@ -684,6 +684,18 @@ install -m 755 /usr/local/bin/orbit-8e9f3c8 /usr/local/bin/orbit
 # Only for a data problem (work after 07:35 UTC is lost), Orbit stopped: copy /var/backups/orbit/pre-migration/orbit-before-900d9db.sqlite over /var/lib/orbit/orbit.sqlite (owner orbit, mode 600; remove -wal and -shm).
 ```
 
+### December 31, 2026 failed iPhone build (EAS number 37, last December slot): Swift compile error, nothing in TestFlight
+
+Scheduled build from `main` at `df23087a3` (production `4bf2992`) plus a build-only commit `f404b0dd2` (not on main):
+`associatedDomains` out of `app.json` and `ORBIT_SIRI=off` in `eas.json`, because the Apple portal is not ready (throwaway
+profile for App ID `JX2A42QPY8`: capabilities App Groups, In-App Purchase, Push only, no Associated Domains; App IDs
+`com.easytomanage.orbit.intents` and `.notification-service` do not exist). EAS build
+`d38dba49-1f9f-4d37-8e70-1ea330a4c1ad` ERRORED after ~4 min: `XCODE_BUILD_ERROR` in
+`modules/orbit-call/ios/OrbitSiri.swift` (`INStartCallIntent(callRecordToCallBack: .unknown)`: the parameter is
+`INCallRecord?`). That file compiles also with `ORBIT_SIRI=off`. Fixed on main (`callRecordToCallBack: nil`), not
+compiled (no Xcode on the VM). EAS usage after: 15 of 15 iOS (the failed build counts). The last good iPhone build stays
+build 36 (`0c1ff9d6`); the next scheduled build (January) gets the next number.
+
 ### December 27, 2026 iPhone build 36 (scheduled): Copy + Select text, agent Stop, Connectors + Connect cards, agents in doc comments, move any message to a thread, Settings → Agents tabs, Claude 5.6 models (TestFlight internal; server unchanged)
 
 Built from `main` at `0c1ff9d6` (= production `8e9f3c8` + its record; coordinator Jean a249c63d). Scheduled build

@@ -63,7 +63,7 @@ enum OrbitSiri {
   /// A call the person started.
   static func donateCall(personId: String, name: String) {
     let intent = INStartCallIntent(
-      callRecordFilter: nil, callRecordToCallBack: .unknown, audioRoute: .unknown, destinationType: .normal,
+      callRecordFilter: nil, callRecordToCallBack: nil, audioRoute: .unknown, destinationType: .normal,
       contacts: [person(id: personId, name: name)], callCapability: .audioCall)
     let interaction = INInteraction(intent: intent, response: nil)
     interaction.direction = .outgoing
