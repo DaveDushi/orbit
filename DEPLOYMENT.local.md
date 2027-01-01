@@ -344,6 +344,28 @@ It does not touch backups, `/opt/orbit-agent.before-*` or `/var/backups/orbit-ag
 
 ## Verification performed
 
+### January 1, 2027 iPhone build 38 (scheduled): caller ringback + reconnect beeps, Mail/Account settings reorganized, one Google sign-in, GitHub connect card, code workspace status (TestFlight internal; server unchanged; no passkeys, no Siri)
+
+Built from `main` at `e3e3d8668` (= production `9452a79` + records + the ORBIT_SIRI compile fix) plus the build-only
+commit `c08e28baf` (no `associatedDomains`, `ORBIT_SIRI=off` in eas.json; not on main). Scheduled build (first January
+slot, allowance 1, 84 iPhone files changed since build 36). EAS build `54eefc88-b619-4b04-a587-afaf5e7ef826` (build
+number 38, ~6 min), submission `9aaf7281-b6b5-4b8d-914d-f958218255b2` (queue ~1 min), ASC build
+`a97e7d61-3adf-43c6-ade3-8c2631e9f22c` VALID ~10 min after upload, internal state IN_BETA_TESTING; What to Test set.
+Plain `--non-interactive --no-wait` (no prompt). Throwaway profiles (2027-01-01): App ID com.easytomanage.orbit has only
+push + app group (no Associated Domains, SiriKit, Communication Notifications); App IDs `.intents` and
+`.notification-service` do not exist. So passkeys (hidden without `associatedDomains`) and Siri are out. New on main
+`e3e3d8668`: with ORBIT_SIRI=off the plugin writes `orbit.siri: false` into Podfile.properties.json and the OrbitCall
+podspec leaves out the `ORBIT_SIRI` Swift condition and Intents, so OrbitSiri.swift is a stub (build 37 failed there).
+Checks: prebuild off/on (entitlements = profile, no extensions when off), `pod ipc spec` off/on, Swift parse both ways
+(swift:6.1), mobile `tsc` clean, `bun test src` 551 pass / 0 fail, iOS bundle export OK. EAS usage after: 1 of 15 iOS.
+
+Changes since build 36 (`0c1ff9d6`): caller's ringback (14e4019ed), reconnect cue (27ee91415), UX audit decisions and
+phone layout (0ed1798de, 36adc6e4c), budget limit quiet (896696434), asked agent answers itself (a2b3a7d99), Google
+connectors + one grant (f4d784be2, 481e115e8, cf99e1579), read data on by default (7df31ea8a), GitHub personal connect
+(952d844c1), external agent powers (9b01f83cf), code workspace status (52daa32e6, dark), huddle voice (e4028ad49,
+39cbdd598, dark). Device tests open: ringback, reconnect beeps; still open from builds 31-36. Scripts:
+`/root/ops/iphone-build38/`.
+
 ### December 31, 2026 fast deploy: 9452a79, Merge branch 'project-vms': Project VMs (code workspaces on exe.dev), dark until the exe.dev key (1 migration(s): 20261231175108_code_workspaces)
 
 `deploy/fast-deploy.sh`, deploy id `20261231T183454Z-3212869`, log `/root/ops/deploy/runs/20261231T183454Z-9452a79/deploy.log`. `main` 4bf2992 → 9452a79 (54 files; areas: agent docs migrations migrations-postgres mobile ops packages server web).
