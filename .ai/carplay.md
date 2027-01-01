@@ -36,7 +36,10 @@ All intents work while the phone is locked (`IntentsRestrictedWhileLocked` is em
     `group.com.easytomanage.orbit`; the app's entitlements `com.apple.developer.siri` and
     `com.apple.developer.usernotifications.communication`; `NSSiriUsageDescription`; `NSUserActivityTypes`
     (`INSendMessageIntent`, `INStartCallIntent`); `extra.eas.build.experimental.ios.appExtensions` for EAS signing.
-    `ORBIT_SIRI=off` in the build's env leaves all of this out (a build before the portal steps below).
+    `ORBIT_SIRI=off` in the build's env leaves all of this out (a build before the portal steps below). The plugin
+    also writes `orbit.siri` (`true`/`false`) into `ios/Podfile.properties.json`; the call module's podspec compiles
+    `OrbitSiri.swift`'s Intents code (Swift condition `ORBIT_SIRI`, framework `Intents`) only for `true`, so a build
+    without Siri compiles no Siri Swift at all (build 37 failed on it, 2026-12-31).
   - `targets/`: the Swift sources (`OrbitIntents/IntentHandler.swift`, `OrbitNotificationService/NotificationService.swift`,
     `shared/OrbitShared.swift`, copied into both targets).
   - `src/siri-accounts.ts`: the app saves its accounts (server, user id, token, Cloudflare Access token, last
@@ -47,7 +50,7 @@ All intents work while the phone is locked (`IntentsRestrictedWhileLocked` is em
   - `src/siri.ts`: Siri permission (asked once in the signed-in app), vocabulary, donations; `src/data/siri.ts`: the
     pure rules (tested).
   - `modules/orbit-call/ios/OrbitSiri.swift`: the native side; a `siri_call` event of the call module hands "Call
-    Rachel" to `src/callkit.ts`.
+    Rachel" to `src/callkit.ts`. Without `ORBIT_SIRI` it is a stub that does nothing (JavaScript sees `siri` false).
 
 ## Limits (now)
 

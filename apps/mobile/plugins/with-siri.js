@@ -9,7 +9,7 @@
  * item of that group. Sources are in `targets/`; prebuild copies them into `ios/<target>/`. EAS signs the targets
  * through `extra.eas.build.experimental.ios.appExtensions`.
  */
-const { withDangerousMod, withEntitlementsPlist, withInfoPlist, withXcodeProject } = require('expo/config-plugins')
+const { withDangerousMod, withEntitlementsPlist, withInfoPlist, withPodfileProperties, withXcodeProject } = require('expo/config-plugins')
 const plist = require('@expo/plist').default
 const fs = require('fs')
 const path = require('path')
@@ -201,8 +201,14 @@ function withTargets(config, bundleId) {
 
 module.exports = function withSiri(config) {
   // A build before the Apple portal has the Siri capabilities (.ai/carplay.md) leaves Siri out: ORBIT_SIRI=off in the
-  // build's env (eas.json).
-  if (process.env.ORBIT_SIRI === 'off') return config
+  // build's env (eas.json). The call module's podspec reads "orbit.siri": only "true" compiles OrbitSiri.swift's Intents
+  // code, so a build without Siri compiles none of it.
+  const on = process.env.ORBIT_SIRI !== 'off'
+  config = withPodfileProperties(config, (config) => {
+    config.modResults['orbit.siri'] = String(on)
+    return config
+  })
+  if (!on) return config
   const bundleId = config.ios?.bundleIdentifier
   if (!bundleId) throw new Error('with-siri: ios.bundleIdentifier is missing')
   config = withAppSettings(config)

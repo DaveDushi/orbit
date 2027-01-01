@@ -1,3 +1,4 @@
+#if ORBIT_SIRI
 import Intents
 import UIKit
 
@@ -93,3 +94,24 @@ enum OrbitSiri {
     return true
   }
 }
+#else
+import Foundation
+
+/// A build without Siri (ORBIT_SIRI off, plugins/with-siri.js): nothing of Intents is compiled. JavaScript does not
+/// call these (`siri` is false without the Siri text).
+enum OrbitSiri {
+  static func request(_ done: @escaping (String) -> Void) {
+    done("notDetermined")
+  }
+
+  static func setVocabulary(people: [String], channels: [String]) {}
+
+  static func donateMessage(conversationId: String, recipients: [[String: String]], groupName: String?) {}
+
+  static func donateCall(personId: String, name: String) {}
+
+  static func continueCall(_ activity: NSUserActivity) -> Bool {
+    false
+  }
+}
+#endif
